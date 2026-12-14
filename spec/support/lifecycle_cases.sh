@@ -414,6 +414,9 @@ ss_case_service_lifecycle() (
 		record mkdirs
 		return 0
 	}
+	ss_statistics_cloud_allowed() { return 0; }
+	ss_statistics_clear_cloud_runtime() { return 0; }
+	ss_statistics_purge_local() { return 0; }
 	ss_statistics_request_rebaseline() {
 		record request_rebaseline
 		return 0

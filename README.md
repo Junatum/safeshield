@@ -472,6 +472,9 @@ ranges ahead in `/etc/safeshield/statistics-sequence.tsv`, so a reboot can skip
 unconsumed values instead of reusing a sequence already observed by Hub. This
 distinction lets cloud ingestion reject duplicate or out-of-order snapshots
 without treating a process restart as a new dataset.
+Ordinary reboots retain the persistent statistics files when persistence is enabled.
+The SafeShield sysupgrade keep list excludes statistics state, journal and sequence
+files for privacy; an upgrade without retained statistics starts a new generation.
 
 When statistics are enabled, a separate uploader can synchronize aggregate
 statistics with the SmartSafeHub Hub at `/api/v1/statistics`. Cloud upload is
@@ -678,3 +681,16 @@ license, source inventory, and installed notice location.
 ## License
 
 SafeShield is under the [GNU Public License version 3](https://www.gnu.org/licenses/gpl-3.0.html)
+
+### Statistics privacy (0.3.28-r2)
+
+Local statistics and cloud upload are separate explicit choices. Legacy configurations
+without `statistics_consent_version=1` are treated as disabled. Use the SmartSafeHub
+privacy settings to grant or withdraw consent; do not enable statistics by setting
+`statistics_enabled` alone. Cloud uploads use v4, with router-wide hourly counters and explicitly approved
+LAN clients identified by random UUIDs stored locally. Hostnames are opt-in; raw
+MAC, IP and DHCP identifiers are never uploaded. Scope changes start a new baseline
+and only the first whole hour after consent and later hours are eligible. The local
+statistics schema remains v3. Withdrawal clears the pending payload and credentials; local withdrawal
+also purges the local statistics snapshots and persistent files. In-flight requests
+may finish. Server-side historical data requires separate deletion on the Hub.

@@ -86,10 +86,11 @@ function sanitize_source(item) {
 
 function build_statistics(include_detail) {
     reload_uci();
-    let enabled = to_bool(cfg('statistics_enabled', '1'), true);
+    let consent_version = cfg('statistics_consent_version', '0') == '1' ? 1 : 0;
+    let enabled = consent_version == 1 && cfg('statistics_enabled', '0') == '1';
     let retention_hours = to_int(cfg('statistics_retention_hours', '168'), 168);
     let snapshot_interval_s = to_int(cfg('statistics_snapshot_interval_s', '60'), 60);
-    let data = read_json_file(STATISTICS_FILE, {});
+    let data = enabled ? read_json_file(STATISTICS_FILE, {}) : {};
     let totals = (type(data.totals) == 'object') ? data.totals : {};
     let collector_service = runtime.service_status(PKG_NAME, true);
     let collector_running = !!(collector_service.instances && collector_service.instances.statistics && collector_service.instances.statistics.running);
@@ -98,12 +99,20 @@ function build_statistics(include_detail) {
     if (!effective_enabled) {
         source.available = false;
     }
+    let grants = {};
+    try { grants = json(cfg('cloud_client_grants', '{}')); } catch (e) {}
+    if (type(grants) != 'object') grants = {};
     let result = {
         schema: {
             name: STATISTICS_SCHEMA_NAME,
             version: STATISTICS_SCHEMA_VERSION
         },
         enabled: enabled,
+        privacy_policy_version: 1,
+        consent_version: consent_version,
+        cloud_enabled: enabled && cfg('cloud_statistics_enabled', '0') == '1' && to_int(cfg('cloud_statistics_consent_at', '0'), 0) >= 1700000000,
+        cloud_names_enabled: enabled && cfg('cloud_statistics_enabled', '0') == '1' && cfg('cloud_names_enabled', '0') == '1',
+        cloud_clients: enabled && cfg('cloud_statistics_enabled', '0') == '1' ? keys(grants) : [],
         effective_enabled: effective_enabled,
         available: !!data.schema,
         collector_running: collector_running,

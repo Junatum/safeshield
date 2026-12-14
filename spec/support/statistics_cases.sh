@@ -560,8 +560,9 @@ CAT
 	ss_spec_assert_file_contains "$FAIL_JSON" '"persistence_healthy":false'
 	ss_spec_assert_file_contains "$FAIL_JSON" '"persistent_error_count":1'
 	ss_spec_assert_nonempty "$FAIL_STATE"
-	ss_spec_assert_file_line "$SS_SPEC_ROOT/files/lib/upgrade/keep.d/safeshield" '/etc/safeshield/statistics-state.tsv'
-	ss_spec_assert_file_line "$SS_SPEC_ROOT/files/lib/upgrade/keep.d/safeshield" '/etc/safeshield/statistics-journal.tsv'
+	# Statistics persistence survives ordinary reboots, not sysupgrade backups.
+	ss_spec_assert_file_not_contains "$SS_SPEC_ROOT/files/lib/upgrade/keep.d/safeshield" '/etc/safeshield/statistics-state.tsv' || return 1
+	ss_spec_assert_file_not_contains "$SS_SPEC_ROOT/files/lib/upgrade/keep.d/safeshield" '/etc/safeshield/statistics-journal.tsv' || return 1
 	ss_spec_assert_file_contains "$SS_SPEC_ROOT/files/usr/share/rpcd/ucode/safeshield/statistics.uc" "persistence_mode: sprintf('%s', data.persistence_mode || 'none')"
 	ss_spec_assert_file_contains "$SS_SPEC_ROOT/files/usr/share/rpcd/ucode/safeshield/statistics.uc" 'persistent_compact_interval_s: to_int(data.persistent_compact_interval_s, 604800)'
 )
@@ -741,8 +742,8 @@ ss_case_statistics_snapshot_sequence() (
 		<"$LOG"
 
 	first_seq="$(sed -n 's/.*"snapshot_seq":\([0-9][0-9]*\).*/\1/p' "$JSON")"
-	ss_spec_assert_eq "$first_seq" '2'
-	ss_spec_assert_eq "$(cat "$SEQUENCE")" "$(printf 'reserve\tgeneration-sequence\t64')"
+	ss_spec_assert_eq "$first_seq" '2' || return 1
+	ss_spec_assert_eq "$(cat "$SEQUENCE")" "$(printf 'reserve\tgeneration-sequence\t64')" || return 1
 
 	# A collector restart in the same boot restores the exact tmpfs sequence and
 	# therefore consumes the next value without burning the unused reservation.
@@ -761,7 +762,7 @@ ss_case_statistics_snapshot_sequence() (
 		-v fixed_now=1787950860 \
 		<"$LOG"
 	second_seq="$(sed -n 's/.*"snapshot_seq":\([0-9][0-9]*\).*/\1/p' "$JSON")"
-	ss_spec_assert_eq "$second_seq" '4'
+	ss_spec_assert_eq "$second_seq" '4' || return 1
 
 	# Simulate a reboot by dropping tmpfs. Flash recovery skips the remainder of
 	# the previously reserved range before emitting another Hub-visible snapshot.
@@ -781,9 +782,29 @@ ss_case_statistics_snapshot_sequence() (
 		-v fixed_now=1787954400 \
 		<"$LOG"
 	reboot_seq="$(sed -n 's/.*"snapshot_seq":\([0-9][0-9]*\).*/\1/p' "$JSON")"
-	[ "$reboot_seq" -gt 64 ]
-	ss_spec_assert_file_contains "$JSON" '"generation_id":"generation-sequence"'
-	ss_spec_assert_file_line "$SS_SPEC_ROOT/files/lib/upgrade/keep.d/safeshield" '/etc/safeshield/statistics-sequence.tsv'
+	[ "$reboot_seq" -gt 64 ] || return 1
+	ss_spec_assert_file_contains "$JSON" '"generation_id":"generation-sequence"' || return 1
+	ss_spec_assert_file_not_contains "$SS_SPEC_ROOT/files/lib/upgrade/keep.d/safeshield" '/etc/safeshield/statistics-sequence.tsv' || return 1
+
+	# Unlike a reboot, a sysupgrade without retained statistics starts a new
+	# generation. Sequence numbers may restart only with that new generation.
+	rm -f "$STATE" "$JSON" "$PERSISTENT" "$SEQUENCE"
+	ss_statistics_awk \
+		-v state_file="$STATE" \
+		-v json_file="$JSON" \
+		-v persistent_state_file="$PERSISTENT" \
+		-v sequence_file="$SEQUENCE" \
+		-v snapshot_seq_reservation_size=64 \
+		-v persistent_interval=3600 \
+		-v snapshot_interval=60 \
+		-v retention_hours=168 \
+		-v lease_file="$LEASES" \
+		-v arp_file="$ARP" \
+		-v generation_seed='generation-after-upgrade' \
+		-v fixed_now=1787958000 \
+		<"$LOG"
+	ss_spec_assert_file_contains "$JSON" '"generation_id":"generation-after-upgrade","snapshot_seq":2' || return 1
+	ss_spec_assert_eq "$(cat "$SEQUENCE")" "$(printf 'reserve\tgeneration-after-upgrade\t64')"
 )
 
 ss_case_statistics_snapshot_freshness() (

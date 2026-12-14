@@ -1,0 +1,86 @@
+#!/usr/bin/ucode
+'use strict';
+
+// Only allowlisted fields and explicitly approved client UUIDs leave the router.
+let fs = require('fs');
+try {
+    let raw = json(fs.readfile(ARGV[0]));
+    let consent = int(ARGV[1]);
+    if (consent < 1700000000 || type(raw) != 'object' ||
+        raw.schema?.name != 'safeshield.statistics' || raw.schema?.version != 3 ||
+        type(raw.hourly) != 'array' || type(raw.updated_at) != 'int' || raw.updated_at < consent ||
+        type(raw.retention_hours) != 'int' || raw.retention_hours < 1 || raw.retention_hours > 168 ||
+        type(raw.generation_id) != 'string' || !match(raw.generation_id, /^[A-Za-z0-9-]{1,64}$/) ||
+        type(raw.snapshot_seq) != 'int' || raw.snapshot_seq < 1) exit(1);
+    let first = (int(consent / 3600) + 1) * 3600;
+    let rows = [];
+    let queries = 0;
+    let blocked = 0;
+    for (let row in raw.hourly) {
+        if (type(row) != 'object' || type(row.bucket_start) != 'int') exit(1);
+        if (row.bucket_start < first) continue;
+        if (row.bucket_start % 3600 != 0 || row.bucket_start > raw.updated_at ||
+            type(row.queries) != 'int' || type(row.blocked) != 'int' ||
+            row.queries < 0 || row.blocked < 0 || row.blocked > row.queries ||
+            (length(rows) && row.bucket_start != rows[length(rows)-1].bucket_start + 3600)) exit(1);
+        push(rows, { bucket_start: row.bucket_start, queries: row.queries, blocked: row.blocked });
+        queries += row.queries;
+        blocked += row.blocked;
+    }
+    if (!length(rows) || length(rows) > raw.retention_hours) exit(1);
+    let grants = json(ARGV[2] || '{}');
+    let names = ARGV[3] == '1';
+    if (type(grants) != 'object' || length(keys(grants)) > 128) exit(1);
+    let allowed = [];
+    let seen_ids = {};
+    for (let mac, id in grants) {
+        if (!match(mac, /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/) || type(id) != 'string' ||
+            !match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/) || seen_ids[id]) exit(1);
+        seen_ids[id] = true;
+        push(allowed, id);
+    }
+    let devices = [];
+    let buckets = {};
+    for (let row in rows) buckets[sprintf('%d', row.bucket_start)] = true;
+    for (let item in (type(raw.devices) == 'array' ? raw.devices : [])) {
+        if (type(item) != 'object' || item.identified != true || type(item.mac) != 'string') continue;
+        let mac = lc(item.mac);
+        let id = grants[mac];
+        if (!id) continue;
+        let hourly = [];
+        let q = 0;
+        let b = 0;
+        if (type(item.hourly) != 'array') exit(1);
+        for (let row in item.hourly) {
+            if (!buckets[sprintf('%d', row.bucket_start)]) continue;
+            if (type(row.queries) != 'int' || type(row.blocked) != 'int' || row.queries < 0 || row.blocked < 0 || row.blocked > row.queries) exit(1);
+            push(hourly, { bucket_start: row.bucket_start, queries: row.queries, blocked: row.blocked });
+            q += row.queries;
+            b += row.blocked;
+        }
+        if (!length(hourly)) continue;
+        let name = names && type(item.hostname) == 'string' ? replace(item.hostname, /^[\r\n\t ]+|[\r\n\t ]+$/g, '') : '';
+        // No IP fallback, MAC/serial-like suffixes, or control characters.
+        // This is intentionally conservative; arbitrary personal names can still occur.
+        if (length(name) > 253 || name == item.ip || match(name, /[[:cntrl:]:]/) ||
+            match(name, /[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/) ||
+            match(name, /[0-9a-fA-F]{12}/) || match(name, /([0-9a-fA-F]{2}-){5}[0-9a-fA-F]{2}/)) name = '';
+        push(devices, { id: id, hostname: name, queries: q, blocked: b, hourly: hourly });
+    }
+    printf('%J\n', {
+        schema: { name: 'safeshield.statistics', version: 4 },
+        privacy: { consent_at: consent, names_enabled: names, client_ids: allowed },
+        generation_id: raw.generation_id, snapshot_seq: raw.snapshot_seq,
+        started_at: first, session_started_at: 0,
+        updated_at: raw.updated_at, retention_hours: raw.retention_hours,
+        persistence_enabled: false, persistence_healthy: false, persistence_mode: 'none',
+        persistent_error_count: 0, persistent_last_error_at: 0, persistent_updated_at: 0,
+        source: { backend: 'dnsmasq_ubus', available: raw.source?.available == true, instance_id: '', transport_scope: '',
+            client_capacity: 0, tracked_clients: 0, untracked_queries: 0, untracked_blocked: 0,
+            poll_error_count: 0, last_error_at: 0 },
+        device_limit: 128, devices_truncated: false,
+        totals: { queries: queries, blocked: blocked }, hourly: rows, devices: devices
+    });
+} catch (e) {
+    exit(1);
+}

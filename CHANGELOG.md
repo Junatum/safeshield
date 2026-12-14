@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.28-r2] - 2026-12-15
+
+### Improved
+
+- Require versioned opt-in for local collection and separate cloud transmission.
+- Upload v4 router-wide hourly totals and explicitly approved client counters using random router-scoped UUIDs.
+- Automatic hostnames are optional; exclude original MAC/IP/DHCP identifiers and recognizable address-like names.
+- Clear queued cloud payloads and local history on withdrawal of the corresponding consent.
+
+### Tests
+
+- Cover opt-in gates, retry epoch validation and privacy-scoped projection.
+
 ## [0.3.28-r1] - 2026-11-18
 
 - Bump version for release.

@@ -5,6 +5,7 @@ let values = {
     debug: '0',
     download_retry: '3',
     statistics_enabled: '1',
+    statistics_consent_version: '1',
     device_vendor: 'Junatum',
     device_model: 'Test Router',
     device_arch: 'aarch64',

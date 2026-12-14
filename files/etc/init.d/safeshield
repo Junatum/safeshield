@@ -59,6 +59,15 @@ start_service() {
 		return 1
 	}
 
+	# Legacy installations have no consent version. Purge their local history
+	# before any new opt-in and never retain old upload credentials.
+	if ! ss_statistics_cloud_allowed; then
+		ss_statistics_clear_cloud_runtime || return 1
+	fi
+	if [ "${ss_statistics_enabled}" != "1" ]; then
+		ss_statistics_purge_local || return 1
+	fi
+
 	if [ "${ss_enabled}" != "1" ]; then
 		log_warn "${PKG_NAME} is disabled"
 		ss_statistics_request_rebaseline || {
@@ -246,7 +255,8 @@ status_service() {
 	refresh_on_boot="$(ss_config_get config refresh_on_boot 1)"
 	require_wan="$(ss_config_get config require_wan 1)"
 	boot_delay="$(ss_config_get config boot_start_delay_s 30)"
-	statistics_enabled="$(ss_config_get config statistics_enabled 1)"
+	statistics_enabled="$(ss_config_get config statistics_enabled 0)"
+	[ "$(ss_config_get config statistics_consent_version 0)" = 1 ] || statistics_enabled=0
 	statistics_snapshot_interval_s="$(ss_config_get config statistics_snapshot_interval_s 60)"
 	statistics_retention_hours="$(ss_config_get config statistics_retention_hours 168)"
 
@@ -403,7 +413,7 @@ sizes() {
 }
 
 statistics() {
-	if [ -s "${SS_STATISTICS_JSON_FILE}" ]; then
+	if ss_load_config && [ "${ss_statistics_enabled}" = 1 ] && [ -s "${SS_STATISTICS_JSON_FILE}" ]; then
 		cat "${SS_STATISTICS_JSON_FILE}"
 	else
 		printf '%s\n' '{"schema":{"name":"safeshield.statistics","version":3},"volatile":true,"generation_id":"","snapshot_seq":0,"totals":{"queries":0,"blocked":0},"hourly":[],"devices":[]}'

@@ -81,6 +81,7 @@ SS_STATISTICS_UPLOAD_JSON_FILE='$TMP/statistics/upload.json'
 SS_IDENTITY_PROFILE='gl_mt300n_v2'
 . '$SS_SPEC_ROOT/files/usr/lib/safeshield/statistics.sh'
 ss_load_config() { return 0; }
+ss_statistics_cloud_epoch() { return 1; }
 ss_dnsmasq_safeshield_block_supported() { return 0; }
 command_exists() { command -v "\$1" >/dev/null 2>&1; }
 log_info() { :; }
@@ -164,6 +165,17 @@ ss_case_statistics_reconcile() (
 	SS_STATISTICS_DNSMASQ_CONF="$SS_DNSMASQ_DIR/safeshield.statistics.conf"
 	SS_STATISTICS_POLL_COMMAND="$TMP/stats-poll"
 	SS_STATISTICS_REBASELINE_FILE="$SS_STATISTICS_DIR/rebaseline"
+	SS_STATISTICS_STATE_FILE="$SS_STATISTICS_DIR/state.tsv"
+	SS_STATISTICS_JSON_FILE="$SS_STATISTICS_DIR/statistics.json"
+	SS_STATISTICS_UPLOAD_JSON_FILE="$SS_STATISTICS_DIR/upload.json"
+	SS_STATISTICS_UPLOAD_PENDING_FILE="$SS_STATISTICS_DIR/upload.pending.json"
+	SS_STATISTICS_UPLOAD_PENDING_META_FILE="$SS_STATISTICS_DIR/upload.pending.meta"
+	SS_STATISTICS_UPLOAD_STATE_FILE="$SS_STATISTICS_DIR/upload.state"
+	SS_STATSD_PERSISTENT_STATE_FILE="$TMP/flash/state.tsv"
+	SS_STATSD_PERSISTENT_JOURNAL_FILE="$TMP/flash/journal.tsv"
+	SS_STATSD_SEQUENCE_FILE="$TMP/flash/seq.tsv"
+	# shellcheck disable=SC1091
+	. "$SS_SPEC_ROOT/files/usr/lib/safeshield/locking.sh"
 	PKG_NAME='safeshield'
 	ss_enabled=1
 	ss_statistics_enabled=0
@@ -183,6 +195,10 @@ EOF_POLL
 	ss_status_set() { :; }
 	ss_status_add_warning() { :; }
 	DNSMASQ_PATCHED=1
+	MOCK_CLOUD_ALLOWED=0
+	ss_statistics_cloud_allowed() { [ "$MOCK_CLOUD_ALLOWED" = 1 ]; }
+	ss_statistics_cloud_ready() { ss_statistics_cloud_allowed; }
+	uci() { return 1; }
 	ss_dnsmasq_safeshield_block_supported() { [ "$DNSMASQ_PATCHED" = '1' ]; }
 	uci() {
 		record_call "uci $*"
@@ -223,6 +239,11 @@ CONFIG
 	ss_statistics_enabled=1
 	: >"$CALLS"
 	ss_statistics_reconcile_runtime
+	ss_spec_assert_file_line "$CALLS" 'procd_open_instance statistics'
+	! grep -Fx 'procd_open_instance statistics-upload' "$CALLS" >/dev/null
+	MOCK_CLOUD_ALLOWED=1
+	: >"$CALLS"
+	ss_statistics_reconcile_runtime
 	[ ! -e "$SS_STATISTICS_DNSMASQ_CONF" ]
 	ss_spec_assert_file_line "$CALLS" 'require_supported_dnsmasq'
 	ss_spec_assert_file_line "$CALLS" 'procd_open_service safeshield'
@@ -250,7 +271,7 @@ CONFIG
 	ss_spec_assert_file_line "$CALLS" 'procd_kill safeshield statistics-upload'
 	! grep -F 'procd_open_instance statistics' "$CALLS" >/dev/null
 
-	ss_spec_assert_file_contains "$SS_SPEC_ROOT/files/usr/share/rpcd/ucode/safeshield/config.uc" "changed_names[0] == 'statistics_enabled'"
+	ss_spec_assert_file_contains "$SS_SPEC_ROOT/files/usr/share/rpcd/ucode/safeshield/config.uc" "statistics_consent_required"
 	ss_spec_assert_file_contains "$SS_SPEC_ROOT/files/usr/share/rpcd/ucode/safeshield/config.uc" "run_service_action('reconcile_statistics', 60000)"
 )
 
@@ -285,6 +306,11 @@ SS_STATISTICS_UPLOAD_TOKEN_EXPIRES_IN_S=172800
 MOCK_UPLOAD_ENTITLEMENT='allowed'
 MOCK_REFRESH_RESULT='allowed'
 MOCK_DENIED_RECHECK_DUE='0'
+MOCK_CONSENT_EPOCH='1800000000'
+ss_statistics_cloud_epoch() { [ -n "$MOCK_CONSENT_EPOCH" ] && printf '%s\n' "$MOCK_CONSENT_EPOCH"; }
+ss_statistics_cloud_allowed() { ss_statistics_cloud_epoch >/dev/null; }
+ss_statistics_cloud_ready() { ss_statistics_cloud_allowed; }
+uci() { return 1; }
 
 is_valid_integer() {
 	case "$1" in
@@ -412,6 +438,14 @@ EOF_CORE
 	: >"$HTTP_AUTH"
 	: >"$REFRESH_CALLS"
 
+	# Transport tests intentionally stub projection; real ucode projection has
+	# its own independent fixture tests in ss_case_ucode.
+	cat >"$TMP/project" <<'EOF_PROJECT'
+#!/bin/sh
+sed 's/"version":3/"version":4/' "$1"
+EOF_PROJECT
+	chmod 755 "$TMP/project"
+	SS_STATS_UPLOAD_PROJECT="$TMP/project"
 	SS_STATS_UPLOAD_FUNCTIONS_LIB="$TMP/functions.sh"
 	SS_STATS_UPLOAD_CORE_LIB="$TMP/core.sh"
 	SS_STATS_UPLOAD_LIBRARY_ONLY=1
@@ -642,6 +676,31 @@ EOF_CORE
 	ss_spec_assert_eq "$MOCK_UPLOAD_ENTITLEMENT" 'allowed'
 	ss_spec_assert_eq "$(wc -l <"$REFRESH_CALLS" | tr -d ' ')" '1'
 	ss_spec_assert_eq "$SS_STATISTICS_UPLOAD_TOKEN" 'token-new'
+	# Revoking during a retry invalidates queued bytes and prevents new POSTs.
+	MOCK_UPLOAD_ENTITLEMENT='allowed'
+	MOCK_CONSENT_EPOCH='1800000000'
+	write_payload "$SS_STATISTICS_JSON_FILE" 100
+	write_payload "$SS_STATISTICS_UPLOAD_JSON_FILE" 100
+	upload_pending_create
+	: >"$HTTP_CALLS"
+	MOCK_CONSENT_EPOCH=''
+	if upload_send_pending; then
+		return 1
+	fi
+	[ ! -s "$HTTP_CALLS" ]
+	[ ! -e "$SS_STATISTICS_UPLOAD_PENDING_FILE" ]
+	if upload_pending_create; then
+		return 1
+	fi
+	MOCK_CONSENT_EPOCH='1800000001'
+	upload_pending_create
+	MOCK_CONSENT_EPOCH='1800000002'
+	export MOCK_CONSENT_EPOCH
+	if upload_pending_load; then
+		return 1
+	fi
+	[ ! -e "$SS_STATISTICS_UPLOAD_PENDING_FILE" ]
+
 )
 
 ss_case_statistics_upload_credentials() (
@@ -667,6 +726,14 @@ ss_case_statistics_upload_credentials() (
 		[ "$1" -ge 0 ] 2>/dev/null
 	}
 
+	MOCK_CONSENT=0
+	uci() {
+		case "$3" in
+			safeshield.config.statistics_consent_version) printf '%s\n' "$MOCK_CONSENT" ;;
+			safeshield.config.cloud_statistics_consent_at) printf '%s\n' 1800000000 ;;
+			*) printf '%s\n' 1 ;;
+		esac
+	}
 	MOCK_NOW=1000
 	date() {
 		[ "${1:-}" = '+%s' ] || return 1
@@ -687,6 +754,21 @@ ss_case_statistics_upload_credentials() (
 		esac
 	}
 
+	if ss_statistics_store_upload_credentials "$RESPONSE"; then
+		return 1
+	fi
+	[ ! -e "$SS_STATISTICS_UPLOAD_CREDENTIALS_FILE" ]
+	MOCK_CONSENT=1
+	if ss_statistics_cloud_ready; then
+		return 1
+	fi
+	ss_statistics_prepare_cloud_baseline
+	[ -e "$SS_STATISTICS_REBASELINE_FILE" ]
+	if ss_statistics_cloud_ready; then
+		return 1
+	fi
+	rm -f "$SS_STATISTICS_REBASELINE_FILE"
+	ss_statistics_cloud_ready
 	BEFORE_UMASK="$(umask)"
 	ss_statistics_store_upload_credentials "$RESPONSE"
 	ss_spec_assert_eq "$(umask)" "$BEFORE_UMASK"

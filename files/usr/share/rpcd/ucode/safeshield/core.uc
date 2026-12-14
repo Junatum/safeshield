@@ -28,7 +28,7 @@ const CONFIG_SPEC = {
     compress_blocklist: { kind: 'bool', def: false },
     initial_dnsmasq_restart: { kind: 'bool', def: false },
     dnsmasq_sanity_check: { kind: 'bool', def: true },
-    statistics_enabled: { kind: 'bool', def: true },
+    statistics_enabled: { kind: 'bool', def: false },
     statistics_snapshot_interval_s: { kind: 'int', def: 60, min: 10, max: 3600 },
     statistics_retention_hours: { kind: 'int', def: 168, min: 1, max: 168 },
     download_timeout: { kind: 'int', def: 30, min: 1, max: 86400 },

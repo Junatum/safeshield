@@ -2,6 +2,7 @@
 
 let config = {
     statistics_enabled: '1',
+    statistics_consent_version: '1',
     statistics_retention_hours: '24',
     statistics_snapshot_interval_s: '30'
 };
