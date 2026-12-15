@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.28-r4] - 2026-12-15
+
+### Improved
+
+- Resume cloud statistics promptly after consent acknowledgement and reconcile the uploader on scope changes without changing the regular upload interval.
+- Synchronize current DHCP names after name opt-in for existing cloud clients, without uploading historical traffic.
+- Expose runtime-only upload timing to the local UI while preserving the whole-hour privacy boundary.
+
+### Tests
+
+- Cover the consent acknowledgement wait and scope-aware uploader reconciliation.
+
 ## [0.3.28-r3] - 2026-12-15
 
 ### Added

@@ -39,6 +39,15 @@ EOF_STATISTICS
 		"$UCODE_BIN" "$PROJECT" "$TMPDIR/raw-statistics.json" 1800000001 "$GRANTS" "$names" 1800000002 >"$TMPDIR/private.json"
 		"$UCODE_BIN" "$SS_SPEC_ROOT/tests/ucode/test_private_statistics_project.uc" "$TMPDIR/private.json" "$names"
 	done
+	cat >"$TMPDIR/leases" <<'EOF_LEASES'
+0 aa:bb:cc:dd:ee:ff 192.168.1.2 Benjamins-MBP private-dhcp-id
+0 aa:bb:cc:dd:ee:11 192.168.1.3 Unapproved private-dhcp-id
+0 aa:bb:cc:dd:ee:22 192.168.1.4 shelly-083af2d1329c private-dhcp-id
+1 aa:bb:cc:dd:ee:33 192.168.1.5 Expired private-dhcp-id
+EOF_LEASES
+	NAME_GRANTS='{"aa:bb:cc:dd:ee:ff":"11111111-1111-4111-8111-111111111111","aa:bb:cc:dd:ee:22":"22222222-2222-4222-8222-222222222222","aa:bb:cc:dd:ee:33":"33333333-3333-4333-8333-333333333333"}'
+	"$UCODE_BIN" "$PROJECT" --names "$TMPDIR/leases" "$NAME_GRANTS" 1800000002 11111111-1111-4111-8111-111111111111 >"$TMPDIR/names.json"
+	"$UCODE_BIN" "$SS_SPEC_ROOT/tests/ucode/test_private_names.uc" "$TMPDIR/names.json"
 	if "$UCODE_BIN" "$PROJECT" "$TMPDIR/raw-statistics.json" 1800007201 '{}' 0 1800007202 >/dev/null 2>&1; then
 		return 1
 	fi

@@ -197,6 +197,7 @@ EOF_POLL
 	DNSMASQ_PATCHED=1
 	MOCK_CLOUD_ALLOWED=0
 	ss_statistics_cloud_allowed() { [ "$MOCK_CLOUD_ALLOWED" = 1 ]; }
+	ss_statistics_cloud_epoch() { printf 1800000000; }
 	ss_statistics_cloud_ready() { ss_statistics_cloud_allowed; }
 	uci() { return 1; }
 	ss_dnsmasq_safeshield_block_supported() { [ "$DNSMASQ_PATCHED" = '1' ]; }
@@ -250,6 +251,7 @@ CONFIG
 	ss_spec_assert_file_line "$CALLS" 'procd_open_instance statistics'
 	ss_spec_assert_file_line "$CALLS" 'procd_open_instance statistics-upload'
 	ss_spec_assert_file_line "$CALLS" 'procd_set_param command /usr/libexec/safeshield-statistics-uploader'
+	ss_spec_assert_file_line "$CALLS" 'procd_set_param data service safeshield-statistics-upload consent_epoch 1800000000'
 	ss_spec_assert_file_line "$CALLS" 'procd_close_service add'
 	! grep -Fx 'dnsmasq_restart' "$CALLS" >/dev/null
 	! grep -F 'procd_kill safeshield' "$CALLS" >/dev/null
@@ -279,6 +281,7 @@ ss_case_statistics_uploader() (
 	set -eu
 	UPLOADER="$SS_SPEC_ROOT/files/usr/libexec/safeshield-statistics-uploader"
 	ss_spec_assert_file_contains "$UPLOADER" 'SS_STATS_UPLOAD_INTERVAL_S="${SS_STATS_UPLOAD_INTERVAL_S:-1800}"'
+	ss_spec_assert_file_contains "$UPLOADER" 'SS_STATS_UPLOAD_IDLE_WAIT_S="${SS_STATS_UPLOAD_IDLE_WAIT_S:-60}"'
 	ss_spec_assert_file_contains "$UPLOADER" 'SS_STATS_UPLOAD_FULL_EVERY="${SS_STATS_UPLOAD_FULL_EVERY:-23}"'
 	TMP="$(ss_spec_tmpdir)"
 	trap 'rm -rf "$TMP"' EXIT HUP INT TERM
@@ -485,6 +488,7 @@ EOF_PROJECT
 	upload_state_load
 	ss_spec_assert_eq "$upload_state_last_full_seq" '1'
 	ss_spec_assert_eq "$upload_state_needs_full" '0'
+	ss_spec_assert_eq "$(cut -d ' ' -f 1 "$SS_STATISTICS_DIR/upload.received")" "$MOCK_CONSENT_EPOCH"
 
 	write_payload "$SS_STATISTICS_JSON_FILE" 2
 	write_payload "$SS_STATISTICS_UPLOAD_JSON_FILE" 1
@@ -706,6 +710,30 @@ EOF_PROJECT
 		return 1
 	fi
 	[ ! -e "$SS_STATISTICS_UPLOAD_PENDING_FILE" ]
+
+	# A new grant waiting for a server ACK must not send or enter the regular interval.
+	ss_should_terminate=0
+	ss_statistics_cloud_synced() { return 1; }
+	: >"$HTTP_CALLS"
+	WAIT_OBSERVED=''
+	upload_sleep() {
+		WAIT_OBSERVED="$1"
+		ss_should_terminate=1
+		return 1
+	}
+	main
+	ss_spec_assert_eq "$WAIT_OBSERVED" "$SS_STATS_UPLOAD_IDLE_WAIT_S"
+	[ ! -s "$HTTP_CALLS" ]
+	[ ! -e "$SS_STATISTICS_UPLOAD_PENDING_FILE" ]
+	# Invalid overrides must fall back to a one-minute local wait.
+	for invalid_wait in invalid 0; do
+		ss_should_terminate=0
+		SS_STATS_UPLOAD_IDLE_WAIT_S="$invalid_wait"
+		main
+		ss_spec_assert_eq "$WAIT_OBSERVED" '60'
+		[ ! -s "$HTTP_CALLS" ]
+		[ ! -e "$SS_STATISTICS_UPLOAD_PENDING_FILE" ]
+	done
 
 )
 

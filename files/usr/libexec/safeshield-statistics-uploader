@@ -10,7 +10,7 @@ umask 077
 SS_STATS_UPLOAD_FUNCTIONS_LIB="${SS_STATS_UPLOAD_FUNCTIONS_LIB:-/lib/functions.sh}"
 SS_STATS_UPLOAD_CORE_LIB="${SS_STATS_UPLOAD_CORE_LIB:-/usr/lib/safeshield/core.sh}"
 SS_STATS_UPLOAD_INTERVAL_S="${SS_STATS_UPLOAD_INTERVAL_S:-1800}"
-SS_STATS_UPLOAD_IDLE_WAIT_S="${SS_STATS_UPLOAD_IDLE_WAIT_S:-15}"
+SS_STATS_UPLOAD_IDLE_WAIT_S="${SS_STATS_UPLOAD_IDLE_WAIT_S:-60}"
 SS_STATS_UPLOAD_RETRY_DELAY_S="${SS_STATS_UPLOAD_RETRY_DELAY_S:-2}"
 SS_STATS_UPLOAD_FULL_EVERY="${SS_STATS_UPLOAD_FULL_EVERY:-23}"
 SS_STATS_UPLOAD_DENIED_RECHECK_S="${SS_STATS_UPLOAD_DENIED_RECHECK_S:-43200}"
@@ -32,6 +32,7 @@ upload_state_needs_full=1
 upload_pending_mode=''
 upload_pending_generation=''
 upload_pending_seq=0
+upload_pending_epoch=''
 
 upload_handle_term() {
 	ss_should_terminate=1
@@ -121,6 +122,7 @@ upload_pending_clear() {
 	upload_pending_mode=''
 	upload_pending_generation=''
 	upload_pending_seq=0
+	upload_pending_epoch=''
 }
 
 upload_pending_load() {
@@ -129,6 +131,7 @@ upload_pending_load() {
 	upload_pending_mode=''
 	upload_pending_generation=''
 	upload_pending_seq=0
+	upload_pending_epoch=''
 	[ -s "$SS_STATISTICS_UPLOAD_PENDING_FILE" ] || return 1
 	[ -s "$SS_STATISTICS_UPLOAD_PENDING_META_FILE" ] || {
 		upload_pending_clear
@@ -167,6 +170,7 @@ upload_pending_load() {
 		upload_pending_clear
 		return 1
 	fi
+	upload_pending_epoch="$pending_epoch"
 	return 0
 }
 
@@ -267,6 +271,7 @@ upload_pending_create() {
 	upload_pending_mode="$mode"
 	upload_pending_generation="$source_generation"
 	upload_pending_seq="$source_seq"
+	upload_pending_epoch="$consent_epoch"
 	return 0
 }
 
@@ -329,6 +334,19 @@ upload_record_success() {
 	upload_state_save >/dev/null 2>&1 || true
 }
 
+# This marker is runtime-only, and is scoped to the acknowledged consent epoch.
+# It is used by the local UI, not as a permission or replay decision.
+upload_record_received_at() {
+	local now tmp marker
+	[ "$(ss_statistics_cloud_epoch)" = "$upload_pending_epoch" ] || return 0
+	now="$(date +%s)" || return 0
+	is_valid_integer "$now" || return 0
+	marker="${SS_STATISTICS_DIR}/upload.received"
+	tmp="${marker}.tmp.$$"
+	printf '%s %s %s\n' "$upload_pending_epoch" "$now" "$SS_STATS_UPLOAD_INTERVAL_S" >"$tmp" &&
+		mv -f "$tmp" "$marker" || rm -f "$tmp"
+}
+
 upload_record_failure() {
 	upload_mark_needs_full "$upload_pending_generation"
 }
@@ -367,6 +385,7 @@ upload_send_pending() {
 				response_status="$SS_STATS_UPLOAD_RESPONSE_STATUS"
 				response_seq="$SS_STATS_UPLOAD_RESPONSE_SEQ"
 				upload_record_success "$response_status" "$response_seq"
+				[ "$response_status" = stale ] || upload_record_received_at
 				log_info "Uploaded SafeShield statistics (${upload_pending_mode}, seq=${upload_pending_seq}, status=${response_status})"
 				upload_pending_clear
 				rm -f "$SS_STATS_UPLOAD_RESPONSE_FILE"
@@ -430,8 +449,8 @@ main() {
 
 	is_valid_integer "$SS_STATS_UPLOAD_INTERVAL_S" || SS_STATS_UPLOAD_INTERVAL_S=1800
 	[ "$SS_STATS_UPLOAD_INTERVAL_S" -ge 60 ] 2>/dev/null || SS_STATS_UPLOAD_INTERVAL_S=1800
-	is_valid_integer "$SS_STATS_UPLOAD_IDLE_WAIT_S" || SS_STATS_UPLOAD_IDLE_WAIT_S=15
-	[ "$SS_STATS_UPLOAD_IDLE_WAIT_S" -ge 1 ] 2>/dev/null || SS_STATS_UPLOAD_IDLE_WAIT_S=15
+	is_valid_integer "$SS_STATS_UPLOAD_IDLE_WAIT_S" || SS_STATS_UPLOAD_IDLE_WAIT_S=60
+	[ "$SS_STATS_UPLOAD_IDLE_WAIT_S" -ge 1 ] 2>/dev/null || SS_STATS_UPLOAD_IDLE_WAIT_S=60
 	is_valid_integer "$SS_STATS_UPLOAD_RETRY_DELAY_S" || SS_STATS_UPLOAD_RETRY_DELAY_S=2
 	is_valid_integer "$SS_STATS_UPLOAD_FULL_EVERY" || SS_STATS_UPLOAD_FULL_EVERY=23
 	[ "$SS_STATS_UPLOAD_FULL_EVERY" -ge 1 ] 2>/dev/null || SS_STATS_UPLOAD_FULL_EVERY=23
@@ -446,6 +465,14 @@ main() {
 		}
 		if [ "${ss_enabled}" != '1' ] || [ "${ss_statistics_enabled}" != '1' ] || ! ss_statistics_cloud_allowed; then
 			break
+		fi
+
+		# Consent synchronization is independent of the 30-minute upload cycle.
+		# Wait locally without resolving credentials or attempting HTTP uploads.
+		if ! ss_statistics_cloud_synced || ! ss_statistics_cloud_ready; then
+			upload_pending_clear
+			upload_sleep "$SS_STATS_UPLOAD_IDLE_WAIT_S" || break
+			continue
 		fi
 
 		wait_s="$SS_STATS_UPLOAD_INTERVAL_S"

@@ -12,7 +12,15 @@ URL='https://www.smartsafehub.com/api/v1/devices/statistics-privacy'
 mkdir -p "$DIR" || exit 1
 sleep_pid=''
 binding_wait=0
+names_epoch=''
+names_attempt_epoch=''
+names_wait=0
+clear_names_runtime() {
+	rm -f "$DIR/names.json" "$DIR/names-response.json" "$DIR/names-response.json.uclient.txt"
+}
 trap '[ -z "$sleep_pid" ] || kill "$sleep_pid" 2>/dev/null; exit 0' TERM INT
+trap clear_names_runtime EXIT
+clear_names_runtime
 
 save_binding() {
 	local binding floor old_binding
@@ -27,6 +35,47 @@ save_binding() {
 	fi
 	printf '{"binding_id":"%s","minimum_epoch":%s}\n' "$binding" "$floor" >"$DIR/binding.tmp" &&
 		mv -f "$DIR/binding.tmp" "$DIR/binding.json"
+}
+
+# After an accepted scope change, populate missing names of already-known
+# cloud clients from active leases. Failure must not block consent or statistics.
+sync_names() {
+	local epoch binding lease rc=0
+	[ "$(uci -q get safeshield.config.cloud_names_enabled)" = 1 ] || return 0
+	ss_statistics_cloud_synced || return 0
+	epoch="$(ss_statistics_cloud_epoch)" || return 0
+	[ "$epoch" != "$names_epoch" ] || return 0
+	if [ "$names_attempt_epoch" != "$epoch" ]; then
+		names_attempt_epoch="$epoch"
+		names_wait=0
+	fi
+	[ "$names_wait" -le 0 ] || return 0
+	binding="$(uci -q get safeshield.config.statistics_consent_binding)" || return 0
+	lease="$(uci -q get 'dhcp.@dnsmasq[0].leasefile' || printf /tmp/dhcp.leases)"
+	[ -n "$lease" ] || lease=/tmp/dhcp.leases
+	/usr/libexec/safeshield-statistics-project --names "$lease" \
+		"$(uci -q get safeshield.config.cloud_client_grants || printf '{}')" "$epoch" "$binding" >"$DIR/names.json" || rc=$?
+	if [ "$rc" -eq 2 ]; then
+		# No eligible current leases. Regular uploads remain the fallback.
+		names_epoch="$epoch"
+	elif [ "$rc" -eq 0 ] && ss_statistics_cloud_synced &&
+		[ "$(ss_statistics_cloud_epoch)" = "$epoch" ] &&
+		[ "$(uci -q get safeshield.config.cloud_names_enabled)" = 1 ]; then
+		if ss_http_post_json "$URL" "$DIR/names.json" "$DIR/names-response.json" "Device $token"; then
+			if [ "$(ss_json_get_file "$DIR/names-response.json" '@.status')" = applied ] &&
+				[ "$(ss_json_get_file "$DIR/names-response.json" '@.consent_epoch')" = "$epoch" ]; then
+				names_epoch="$epoch"
+			fi
+		else
+			# An older Hub may not support this optional request. Do not
+			# repeatedly send it for the same epoch; normal uploads still work.
+			case "${SS_HTTP_STATUS:-}" in
+				400 | 404 | 405) names_epoch="$epoch" ;;
+			esac
+		fi
+	fi
+	clear_names_runtime
+	names_wait=10
 }
 
 while :; do
@@ -64,9 +113,11 @@ while :; do
 			fi
 			binding_wait=10
 		fi
+		sync_names
 	fi
 	rm -f "$DIR/queue.json" "$DIR/request.json" "$DIR/response.json" "$DIR/response.json.uclient.txt"
 	[ "$binding_wait" -le 0 ] || binding_wait=$((binding_wait - 1))
+	[ "$names_wait" -le 0 ] || names_wait=$((names_wait - 1))
 	sleep 30 &
 	sleep_pid=$!
 	wait "$sleep_pid"

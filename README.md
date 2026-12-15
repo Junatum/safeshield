@@ -696,3 +696,5 @@ also purges the local statistics snapshots and persistent files. In-flight reque
 may finish. Server-side historical data requires separate deletion on the Hub.
 
 Cloud consent changes are queued in UCI and synced independently of DNS statistics, including withdrawal. The server requires the current disclosure version and matching consent sequence before accepting snapshots.
+
+**Upload timing (r4):** Consent and withdrawal are synchronized independently of the normal 30-minute upload. After an acknowledged scope change, the uploader waits for the first whole eligible hour and a new collector snapshot. The consent hour remains excluded. Existing unnamed clients may receive a current DHCP hostname separately after explicit name opt-in; only existing server records are updated. Upload timing is exposed to the router UI as an estimate, not a guarantee of delivery.

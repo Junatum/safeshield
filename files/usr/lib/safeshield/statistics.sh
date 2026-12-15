@@ -147,9 +147,9 @@ ss_statistics_clear_cloud_runtime() {
 	rm -f "$(ss_statistics_upload_entitlement_path)" \
 		"${SS_STATISTICS_UPLOAD_PENDING_FILE}" "${SS_STATISTICS_UPLOAD_PENDING_META_FILE}" \
 		"${SS_STATISTICS_UPLOAD_STATE_FILE}" "${SS_STATISTICS_DIR}/upload.response.json" \
-		"${SS_STATISTICS_DIR}/cloud.baseline" \
+		"${SS_STATISTICS_DIR}/cloud.baseline" "${SS_STATISTICS_DIR}/upload.received" \
 		"${SS_STATISTICS_DIR}"/upload.pending.json.tmp.* "${SS_STATISTICS_DIR}"/upload.pending.meta.tmp.* \
-		"${SS_STATISTICS_DIR}"/upload.state.tmp.* "${SS_STATISTICS_DIR}"/upload.credentials.tmp.*
+		"${SS_STATISTICS_DIR}"/upload.received.tmp.* "${SS_STATISTICS_DIR}"/upload.state.tmp.* "${SS_STATISTICS_DIR}"/upload.credentials.tmp.*
 }
 
 # The collector flushes on TERM. Wait for its lock before removing its data.
@@ -172,14 +172,16 @@ ss_statistics_purge_local() {
 }
 
 ss_statistics_add_upload_procd_instance() {
+	local epoch
 	ss_statistics_cloud_allowed || return 0
+	epoch="$(ss_statistics_cloud_epoch)" || return 0
 	procd_open_instance statistics-upload
 	procd_set_param command /usr/libexec/safeshield-statistics-uploader
 	procd_set_param respawn 3600 5 5
 	procd_set_param stdout 1
 	procd_set_param stderr 1
 	procd_set_param file /etc/config/safeshield
-	procd_set_param data service safeshield-statistics-upload
+	procd_set_param data service safeshield-statistics-upload consent_epoch "$epoch"
 	procd_close_instance
 }
 
@@ -345,7 +347,8 @@ ss_statistics_disable_cloud_upload() {
 	rm -f \
 		"${SS_STATISTICS_UPLOAD_PENDING_FILE:-${SS_STATISTICS_DIR:-/tmp/safeshield/statistics}/upload.pending.json}" \
 		"${SS_STATISTICS_UPLOAD_PENDING_META_FILE:-${SS_STATISTICS_DIR:-/tmp/safeshield/statistics}/upload.pending.meta}" \
-		"${SS_STATISTICS_UPLOAD_STATE_FILE:-${SS_STATISTICS_DIR:-/tmp/safeshield/statistics}/upload.state}"
+		"${SS_STATISTICS_UPLOAD_STATE_FILE:-${SS_STATISTICS_DIR:-/tmp/safeshield/statistics}/upload.state}" \
+		"${SS_STATISTICS_DIR:-/tmp/safeshield/statistics}/upload.received"
 	ss_statistics_set_upload_entitlement denied
 }
 
