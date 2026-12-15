@@ -59,7 +59,8 @@ function project_names() {
 }
 
 try {
-    if (ARGV[0] == '--names') project_names();
+    // A positional command avoids ucode's own option parsing.
+    if (ARGV[0] == 'names') project_names();
     let raw = json(fs.readfile(ARGV[0]));
     let consent = int(ARGV[1]);
     let epoch = int(ARGV[4]);

@@ -53,7 +53,7 @@ sync_names() {
 	binding="$(uci -q get safeshield.config.statistics_consent_binding)" || return 0
 	lease="$(uci -q get 'dhcp.@dnsmasq[0].leasefile' || printf /tmp/dhcp.leases)"
 	[ -n "$lease" ] || lease=/tmp/dhcp.leases
-	/usr/libexec/safeshield-statistics-project --names "$lease" \
+	/usr/libexec/safeshield-statistics-project names "$lease" \
 		"$(uci -q get safeshield.config.cloud_client_grants || printf '{}')" "$epoch" "$binding" >"$DIR/names.json" || rc=$?
 	if [ "$rc" -eq 2 ]; then
 		# No eligible current leases. Regular uploads remain the fallback.

@@ -46,8 +46,13 @@ EOF_STATISTICS
 1 aa:bb:cc:dd:ee:33 192.168.1.5 Expired private-dhcp-id
 EOF_LEASES
 	NAME_GRANTS='{"aa:bb:cc:dd:ee:ff":"11111111-1111-4111-8111-111111111111","aa:bb:cc:dd:ee:22":"22222222-2222-4222-8222-222222222222","aa:bb:cc:dd:ee:33":"33333333-3333-4333-8333-333333333333"}'
-	"$UCODE_BIN" "$PROJECT" --names "$TMPDIR/leases" "$NAME_GRANTS" 1800000002 11111111-1111-4111-8111-111111111111 >"$TMPDIR/names.json"
-	"$UCODE_BIN" "$SS_SPEC_ROOT/tests/ucode/test_private_names.uc" "$TMPDIR/names.json"
+	"$UCODE_BIN" "$PROJECT" names "$TMPDIR/leases" "$NAME_GRANTS" 1800000002 11111111-1111-4111-8111-111111111111 >"$TMPDIR/names.json" || return 1
+	"$UCODE_BIN" "$SS_SPEC_ROOT/tests/ucode/test_private_names.uc" "$TMPDIR/names.json" || return 1
+	# No approved leases must return the normal no-work status without output.
+	rc=0
+	"$UCODE_BIN" "$PROJECT" names "$TMPDIR/leases" '{}' 1800000002 11111111-1111-4111-8111-111111111111 >"$TMPDIR/no-names.json" || rc=$?
+	[ "$rc" -eq 2 ] || return 1
+	[ ! -s "$TMPDIR/no-names.json" ] || return 1
 	if "$UCODE_BIN" "$PROJECT" "$TMPDIR/raw-statistics.json" 1800007201 '{}' 0 1800007202 >/dev/null 2>&1; then
 		return 1
 	fi
