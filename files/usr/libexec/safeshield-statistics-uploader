@@ -189,10 +189,11 @@ upload_source_is_v3() {
 
 upload_pending_create() {
 	local source mode source_generation source_seq full_generation full_seq
-	local tmp_payload tmp_meta consent_epoch
+	local tmp_payload tmp_meta consent_epoch consent_at
 
 	ss_statistics_cloud_ready || return 1
 	consent_epoch="$(ss_statistics_cloud_epoch)" || return 1
+	consent_at="$(uci -q get safeshield.config.cloud_statistics_consent_at)" || return 1
 
 	upload_state_load
 	upload_source_is_v3 "$SS_STATISTICS_JSON_FILE" || return 1
@@ -223,7 +224,7 @@ upload_pending_create() {
 	tmp_payload="${SS_STATISTICS_UPLOAD_PENDING_FILE}.tmp.$$"
 	tmp_meta="${SS_STATISTICS_UPLOAD_PENDING_META_FILE}.tmp.$$"
 	mkdir -p "${SS_STATISTICS_UPLOAD_PENDING_FILE%/*}" || return 1
-	"$SS_STATS_UPLOAD_PROJECT" "$source" "$consent_epoch" "$(uci -q get safeshield.config.cloud_client_grants || printf '{}')" "$(uci -q get safeshield.config.cloud_names_enabled || printf 0)" >"$tmp_payload" || {
+	"$SS_STATS_UPLOAD_PROJECT" "$source" "$consent_at" "$(uci -q get safeshield.config.cloud_client_grants || printf '{}')" "$(uci -q get safeshield.config.cloud_names_enabled || printf 0)" "$consent_epoch" >"$tmp_payload" || {
 		rm -f "$tmp_payload"
 		return 1
 	}
@@ -336,6 +337,7 @@ upload_send_pending() {
 	local retries reauthenticated=0 response_status response_seq credentials_rc=0 refresh_rc=0
 
 	upload_pending_load || return 1
+	ss_statistics_cloud_synced || return 1
 	upload_ensure_credentials || credentials_rc=$?
 	case "$credentials_rc" in
 		0) ;;
@@ -354,6 +356,7 @@ upload_send_pending() {
 		[ "$ss_should_terminate" -eq 1 ] && return 130
 		# Recheck the consent epoch immediately before each HTTP attempt.
 		upload_pending_load || return 2
+		ss_statistics_cloud_synced || return 2
 		rm -f "$SS_STATS_UPLOAD_RESPONSE_FILE"
 		if ss_http_post_json \
 			"$SS_STATISTICS_UPLOAD_URL" \

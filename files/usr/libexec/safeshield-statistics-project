@@ -6,13 +6,15 @@ let fs = require('fs');
 try {
     let raw = json(fs.readfile(ARGV[0]));
     let consent = int(ARGV[1]);
+    let epoch = int(ARGV[4]);
+    if (epoch < 1700000000) exit(1);
     if (consent < 1700000000 || type(raw) != 'object' ||
         raw.schema?.name != 'safeshield.statistics' || raw.schema?.version != 3 ||
         type(raw.hourly) != 'array' || type(raw.updated_at) != 'int' || raw.updated_at < consent ||
         type(raw.retention_hours) != 'int' || raw.retention_hours < 1 || raw.retention_hours > 168 ||
         type(raw.generation_id) != 'string' || !match(raw.generation_id, /^[A-Za-z0-9-]{1,64}$/) ||
         type(raw.snapshot_seq) != 'int' || raw.snapshot_seq < 1) exit(1);
-    let first = (int(consent / 3600) + 1) * 3600;
+    let first = (int((consent > epoch ? consent : epoch) / 3600) + 1) * 3600;
     let rows = [];
     let queries = 0;
     let blocked = 0;
@@ -69,7 +71,7 @@ try {
     }
     printf('%J\n', {
         schema: { name: 'safeshield.statistics', version: 4 },
-        privacy: { consent_at: consent, names_enabled: names, client_ids: allowed },
+        privacy: { consent_at: consent, consent_epoch: epoch, consent_version: 2, names_enabled: names, client_ids: allowed },
         generation_id: raw.generation_id, snapshot_seq: raw.snapshot_seq,
         started_at: first, session_started_at: 0,
         updated_at: raw.updated_at, retention_hours: raw.retention_hours,

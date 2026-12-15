@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.28-r3] - 2026-12-15
+
+### Added
+
+- Persist and synchronize versioned cloud statistics consent events independently of uploads.
+- Separate consent time from the replay sequence and require explicit consent to disclosure version 2.
+
 ## [0.3.28-r2] - 2026-12-15
 
 ### Improved

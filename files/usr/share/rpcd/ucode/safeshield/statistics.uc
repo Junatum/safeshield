@@ -1,6 +1,7 @@
 'use strict';
 
 let core = require('core');
+let fs = require('fs');
 let runtime = require('runtime');
 
 let PKG_NAME = core.PKG_NAME;
@@ -86,8 +87,8 @@ function sanitize_source(item) {
 
 function build_statistics(include_detail) {
     reload_uci();
-    let consent_version = cfg('statistics_consent_version', '0') == '1' ? 1 : 0;
-    let enabled = consent_version == 1 && cfg('statistics_enabled', '0') == '1';
+    let consent_version = cfg('statistics_consent_version', '0') == '2' ? 2 : 0;
+    let enabled = consent_version == 2 && cfg('statistics_enabled', '0') == '1';
     let retention_hours = to_int(cfg('statistics_retention_hours', '168'), 168);
     let snapshot_interval_s = to_int(cfg('statistics_snapshot_interval_s', '60'), 60);
     let data = enabled ? read_json_file(STATISTICS_FILE, {}) : {};
@@ -102,15 +103,32 @@ function build_statistics(include_detail) {
     let grants = {};
     try { grants = json(cfg('cloud_client_grants', '{}')); } catch (e) {}
     if (type(grants) != 'object') grants = {};
+    let cloud_enabled = enabled && cfg('cloud_statistics_enabled', '0') == '1' && to_int(cfg('cloud_statistics_consent_at', '0'), 0) >= 1700000000;
+    let sync_status = 'off';
+    if (cloud_enabled) {
+        let binding = {};
+        try { binding = json(fs.readfile(core.PRIVACY_SYNC_DIR + '/binding.json') || '{}'); } catch (e) {}
+        let epoch = to_int(cfg('statistics_consent_epoch', '0'), 0);
+        let ack = int(fs.readfile(core.PRIVACY_SYNC_DIR + '/ack') || '0');
+        let accepted = int(fs.readfile(core.PRIVACY_SYNC_DIR + '/accepted') || '0');
+        sync_status = 'pending';
+        if (type(binding) == 'object' && binding.binding_id && binding.binding_id != cfg('statistics_consent_binding', ''))
+            sync_status = 'reconsent';
+        else if ((type(binding) == 'object' && binding.minimum_epoch > epoch) || (ack == epoch && accepted != epoch))
+            sync_status = 'reconsent';
+        else if (type(binding) == 'object' && binding.minimum_epoch == epoch && accepted == epoch)
+            sync_status = 'synced';
+    }
     let result = {
         schema: {
             name: STATISTICS_SCHEMA_NAME,
             version: STATISTICS_SCHEMA_VERSION
         },
         enabled: enabled,
-        privacy_policy_version: 1,
+        privacy_policy_version: 2,
         consent_version: consent_version,
-        cloud_enabled: enabled && cfg('cloud_statistics_enabled', '0') == '1' && to_int(cfg('cloud_statistics_consent_at', '0'), 0) >= 1700000000,
+        cloud_enabled: cloud_enabled,
+        cloud_sync_status: sync_status,
         cloud_names_enabled: enabled && cfg('cloud_statistics_enabled', '0') == '1' && cfg('cloud_names_enabled', '0') == '1',
         cloud_clients: enabled && cfg('cloud_statistics_enabled', '0') == '1' ? keys(grants) : [],
         effective_enabled: effective_enabled,

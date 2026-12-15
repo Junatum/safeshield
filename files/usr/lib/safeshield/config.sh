@@ -119,7 +119,7 @@ ss_load_config() {
 	ss_boot_start_delay_s="$(ss_config_get config boot_start_delay_s 30)"
 	ss_dnsmasq_sanity_check="$(ss_config_get config dnsmasq_sanity_check 1)"
 	ss_statistics_enabled="$(ss_config_get config statistics_enabled 0)"
-	[ "$(ss_config_get config statistics_consent_version 0)" = 1 ] || ss_statistics_enabled=0
+	[ "$(ss_config_get config statistics_consent_version 0)" = 2 ] || ss_statistics_enabled=0
 	ss_statistics_snapshot_interval_s="$(ss_config_get config statistics_snapshot_interval_s 60)"
 	ss_statistics_retention_hours="$(ss_config_get config statistics_retention_hours 168)"
 

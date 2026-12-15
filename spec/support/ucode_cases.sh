@@ -22,22 +22,27 @@ ss_case_ucode() (
 	compile_ucode "$STATUS_STORE"
 	PROJECT="$SS_SPEC_ROOT/files/usr/libexec/safeshield-statistics-project"
 	compile_ucode "$PROJECT"
+	NEXT="$SS_SPEC_ROOT/files/usr/libexec/safeshield-privacy-next"
+	compile_ucode "$NEXT"
+	printf '%s\n' '[{"consent_epoch":1800000001},{"consent_epoch":1800000002}]' >"$TMPDIR/events.json"
+	"$UCODE_BIN" "$NEXT" "$TMPDIR/events.json" 1800000001 | grep -Fq '1800000002'
+	if "$UCODE_BIN" "$NEXT" "$TMPDIR/events.json" 1800000002 >/dev/null; then return 1; fi
 	cat >"$TMPDIR/raw-statistics.json" <<'EOF_STATISTICS'
 {"schema":{"name":"safeshield.statistics","version":3},"generation_id":"generation-privacy","snapshot_seq":7,"updated_at":1800007200,"retention_hours":168,"source":{"available":true,"instance_id":"private-instance"},"hourly":[{"bucket_start":1800000000,"queries":50,"blocked":10},{"bucket_start":1800003600,"queries":20,"blocked":3,"hostname":"private-host"},{"bucket_start":1800007200,"queries":10,"blocked":2}],"devices":[{"id":"aa:bb:cc:dd:ee:ff","identified":true,"mac":"aa:bb:cc:dd:ee:ff","ip":"192.168.1.2","hostname":"Benjamins-MBP","identities":[{"type":"dhcpv6_duid","value":"private-duid"}],"hourly":[{"bucket_start":1800000000,"queries":4,"blocked":1},{"bucket_start":1800003600,"queries":5,"blocked":1}]}]}
 EOF_STATISTICS
-	out="$("$UCODE_BIN" "$PROJECT" "$TMPDIR/raw-statistics.json" 1800000001)"
+	out="$("$UCODE_BIN" "$PROJECT" "$TMPDIR/raw-statistics.json" 1800000001 '{}' 0 1800000002)"
 	printf '%s\n' "$out" >"$TMPDIR/projected.json"
 	# Validate the complete projection, including nested keys and recalculated sums.
 	"$UCODE_BIN" "$SS_SPEC_ROOT/tests/ucode/test_statistics_project.uc" "$TMPDIR/projected.json" >/dev/null
 	GRANTS='{"aa:bb:cc:dd:ee:ff":"11111111-1111-4111-8111-111111111111"}'
 	for names in 0 1; do
-		"$UCODE_BIN" "$PROJECT" "$TMPDIR/raw-statistics.json" 1800000001 "$GRANTS" "$names" >"$TMPDIR/private.json"
+		"$UCODE_BIN" "$PROJECT" "$TMPDIR/raw-statistics.json" 1800000001 "$GRANTS" "$names" 1800000002 >"$TMPDIR/private.json"
 		"$UCODE_BIN" "$SS_SPEC_ROOT/tests/ucode/test_private_statistics_project.uc" "$TMPDIR/private.json" "$names"
 	done
-	if "$UCODE_BIN" "$PROJECT" "$TMPDIR/raw-statistics.json" 1800007201 >/dev/null 2>&1; then
+	if "$UCODE_BIN" "$PROJECT" "$TMPDIR/raw-statistics.json" 1800007201 '{}' 0 1800007202 >/dev/null 2>&1; then
 		return 1
 	fi
-	if "$UCODE_BIN" "$PROJECT" "$TMPDIR/raw-statistics.json" 0 >/dev/null 2>&1; then
+	if "$UCODE_BIN" "$PROJECT" "$TMPDIR/raw-statistics.json" 0 '{}' 0 1800000002 >/dev/null 2>&1; then
 		return 1
 	fi
 	for file in "$MODULE_DIR"/*.uc; do

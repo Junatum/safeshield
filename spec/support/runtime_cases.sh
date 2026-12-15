@@ -310,7 +310,13 @@ MOCK_CONSENT_EPOCH='1800000000'
 ss_statistics_cloud_epoch() { [ -n "$MOCK_CONSENT_EPOCH" ] && printf '%s\n' "$MOCK_CONSENT_EPOCH"; }
 ss_statistics_cloud_allowed() { ss_statistics_cloud_epoch >/dev/null; }
 ss_statistics_cloud_ready() { ss_statistics_cloud_allowed; }
-uci() { return 1; }
+ss_statistics_cloud_synced() { ss_statistics_cloud_allowed; }
+uci() {
+	case "$3" in
+		safeshield.config.cloud_statistics_consent_at) printf '%s\n' "$MOCK_CONSENT_EPOCH" ;;
+		*) return 1 ;;
+	esac
+}
 
 is_valid_integer() {
 	case "$1" in
@@ -730,7 +736,7 @@ ss_case_statistics_upload_credentials() (
 	uci() {
 		case "$3" in
 			safeshield.config.statistics_consent_version) printf '%s\n' "$MOCK_CONSENT" ;;
-			safeshield.config.cloud_statistics_consent_at) printf '%s\n' 1800000000 ;;
+			safeshield.config.cloud_statistics_consent_at | safeshield.config.statistics_consent_epoch) printf '%s\n' 1800000000 ;;
 			*) printf '%s\n' 1 ;;
 		esac
 	}
@@ -758,7 +764,7 @@ ss_case_statistics_upload_credentials() (
 		return 1
 	fi
 	[ ! -e "$SS_STATISTICS_UPLOAD_CREDENTIALS_FILE" ]
-	MOCK_CONSENT=1
+	MOCK_CONSENT=2
 	if ss_statistics_cloud_ready; then
 		return 1
 	fi

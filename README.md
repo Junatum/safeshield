@@ -682,10 +682,10 @@ license, source inventory, and installed notice location.
 
 SafeShield is under the [GNU Public License version 3](https://www.gnu.org/licenses/gpl-3.0.html)
 
-### Statistics privacy (0.3.28-r2)
+### Statistics privacy (0.3.28-r3)
 
 Local statistics and cloud upload are separate explicit choices. Legacy configurations
-without `statistics_consent_version=1` are treated as disabled. Use the SmartSafeHub
+without `statistics_consent_version=2` are treated as disabled. Use the SmartSafeHub
 privacy settings to grant or withdraw consent; do not enable statistics by setting
 `statistics_enabled` alone. Cloud uploads use v4, with router-wide hourly counters and explicitly approved
 LAN clients identified by random UUIDs stored locally. Hostnames are opt-in; raw
@@ -694,3 +694,5 @@ and only the first whole hour after consent and later hours are eligible. The lo
 statistics schema remains v3. Withdrawal clears the pending payload and credentials; local withdrawal
 also purges the local statistics snapshots and persistent files. In-flight requests
 may finish. Server-side historical data requires separate deletion on the Hub.
+
+Cloud consent changes are queued in UCI and synced independently of DNS statistics, including withdrawal. The server requires the current disclosure version and matching consent sequence before accepting snapshots.

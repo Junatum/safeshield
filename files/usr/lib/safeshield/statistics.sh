@@ -101,13 +101,24 @@ ss_statistics_add_procd_instance() {
 # Read live committed UCI on every attempt, not a cached config_load result.
 ss_statistics_cloud_epoch() {
 	local epoch
-	[ "$(uci -q get safeshield.config.statistics_consent_version)" = 1 ] || return 1
+	[ "$(uci -q get safeshield.config.statistics_consent_version)" = 2 ] || return 1
 	[ "$(uci -q get safeshield.config.enabled)" = 1 ] || return 1
 	[ "$(uci -q get safeshield.config.statistics_enabled)" = 1 ] || return 1
 	[ "$(uci -q get safeshield.config.cloud_statistics_enabled)" = 1 ] || return 1
-	epoch="$(uci -q get safeshield.config.cloud_statistics_consent_at)" || return 1
+	epoch="$(uci -q get safeshield.config.statistics_consent_epoch)" || return 1
 	is_valid_integer "$epoch" && [ "$epoch" -ge 1700000000 ] 2>/dev/null || return 1
+	[ "$(uci -q get safeshield.config.cloud_statistics_consent_at)" -ge 1700000000 ] 2>/dev/null || return 1
 	printf '%s\n' "$epoch"
+}
+
+ss_statistics_cloud_synced() {
+	local epoch binding response='/tmp/safeshield/privacy-sync/binding.json'
+	epoch="$(ss_statistics_cloud_epoch)" || return 1
+	binding="$(uci -q get safeshield.config.statistics_consent_binding)" || return 1
+	[ -n "$binding" ] && [ -s "$response" ] || return 1
+	[ "$(ss_json_get_file "$response" '@.binding_id')" = "$binding" ] &&
+		[ "$(ss_json_get_file "$response" '@.minimum_epoch')" = "$epoch" ] &&
+		[ "$(cat /tmp/safeshield/privacy-sync/accepted 2>/dev/null)" = "$epoch" ]
 }
 
 ss_statistics_cloud_allowed() {
