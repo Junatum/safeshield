@@ -542,8 +542,8 @@ safeshield_stats` through a small ucode poll helper. The helper accepts only
 schema version 1 snapshots with a valid `instance_id`, cumulative totals, and
 client array; malformed or incompatible replies are treated as poll failures
 instead of silently becoming zero counters. No `log-queries` or `log-async`
-setting is required. Existing pre-0.3.20-r2 statistics logging configuration is
-removed once during upgrade. SafeShield persists aggregate counters only; raw
+setting is required. The collector ignores query log lines and accepts only
+UBus poll records. SafeShield persists aggregate counters only; raw
 DNS query names are never collected.
 
 `statistics_enabled` is the configured user preference. Runtime availability is

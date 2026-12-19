@@ -223,18 +223,13 @@ EOF_POLL
 	procd_close_instance() { record_call procd_close_instance; }
 	procd_close_service() { record_call "procd_close_service $*"; }
 	mkdir -p "$SS_DNSMASQ_DIR"
-	cat >"$SS_STATISTICS_DNSMASQ_CONF" <<'CONFIG'
-# Legacy SafeShield statistics logging
-log-queries=extra
-log-async=25
-CONFIG
 	: >"$CALLS"
 	ss_statistics_reconcile_runtime
 	[ ! -e "$SS_STATISTICS_DNSMASQ_CONF" ]
 	[ -f "$SS_STATISTICS_REBASELINE_FILE" ]
 	ss_spec_assert_file_line "$CALLS" 'procd_kill safeshield statistics'
 	ss_spec_assert_file_line "$CALLS" 'procd_kill safeshield statistics-upload'
-	ss_spec_assert_file_line "$CALLS" 'dnsmasq_restart'
+	! grep -Fx 'dnsmasq_restart' "$CALLS" >/dev/null
 	! grep -Fx 'procd_kill safeshield' "$CALLS" >/dev/null
 
 	ss_statistics_enabled=1

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.28-r5] - 2026-12-19
+
+### Improved
+
+- Collect DNS statistics exclusively from the router’s native counters and remove legacy logging configuration checks and unnecessary DNS service restarts when changing statistics settings.
+- Remove legacy logic that converted cumulative per-device counters without hourly records into a single hourly bucket.
+- Simplify statistics persistence to use journal-based storage or memory-only storage, depending on the device profile.
+
+### Tests
+
+- Verify collector restarts, recovery after reboot, persistence failures, duplicate counting prevention, and preservation of existing records when storage paths are misconfigured.
+
 ## [0.3.28-r4] - 2026-12-15
 
 ### Improved

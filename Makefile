@@ -7,7 +7,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=safeshield
 PKG_VERSION:=0.3.28
-PKG_RELEASE:=4
+PKG_RELEASE:=5
 
 PKG_MAINTAINER:=Beomjun Kang <kals323@gmail.com>
 PKG_LICENSE:=GPL-3.0-or-later
@@ -15,7 +15,7 @@ PKG_LICENSE_FILES:=LICENSE
 
 include $(INCLUDE_DIR)/package.mk
 
-define Package/safeshield
+define Package/$(PKG_NAME)
   SECTION:=net
   CATEGORY:=Network
   TITLE:=SafeShield DNS Block Service
@@ -45,11 +45,11 @@ define Package/safeshield
   PKGARCH:=all
 endef
 
-define Package/safeshield/description
+define Package/$(PKG_NAME)/description
 SafeShield is a Lightweight, DNS-based protection for OpenWrt — block ads and phishing sites.
 endef
 
-define Package/safeshield/conffiles
+define Package/$(PKG_NAME)/conffiles
 /etc/config/safeshield
 endef
 
@@ -59,7 +59,7 @@ endef
 define Build/Compile
 endef
 
-define Package/safeshield/install
+define Package/$(PKG_NAME)/install
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/etc/init.d/safeshield $(1)/etc/init.d/safeshield
 
@@ -109,7 +109,7 @@ define Package/safeshield/install
 	$(INSTALL_DATA) ./THIRD_PARTY_NOTICES.md $(1)/usr/share/licenses/safeshield/THIRD_PARTY_NOTICES.md
 endef
 
-define Package/safeshield/postinst
+define Package/$(PKG_NAME)/postinst
 #!/bin/sh
 IPKG_INSTROOT="$${IPKG_INSTROOT:-}"
 export IPKG_INSTROOT
@@ -172,7 +172,7 @@ fi
 exit 0
 endef
 
-define Package/safeshield/prerm
+define Package/$(PKG_NAME)/prerm
 #!/bin/sh
 IPKG_INSTROOT="$${IPKG_INSTROOT:-}"
 export IPKG_INSTROOT
@@ -186,4 +186,4 @@ fi
 exit 0
 endef
 
-$(eval $(call BuildPackage,safeshield))
+$(eval $(call BuildPackage,$(PKG_NAME)))

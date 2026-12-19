@@ -47,21 +47,6 @@ ss_statistics_persistence_enabled() {
 	esac
 }
 
-ss_statistics_cleanup_legacy_dnsmasq_logging() {
-	if [ -f "${SS_STATISTICS_DNSMASQ_CONF}" ]; then
-		rm -f "${SS_STATISTICS_DNSMASQ_CONF}" || return 1
-		printf '%s\n' '1'
-	else
-		printf '%s\n' '0'
-	fi
-}
-
-# Kept as an internal compatibility wrapper for the init script. Statistics no
-# longer enables dnsmasq query logging; this only removes a pre-0.3.20-r2 file.
-ss_statistics_configure_dnsmasq() {
-	ss_statistics_cleanup_legacy_dnsmasq_logging
-}
-
 ss_statistics_source_available() {
 	[ -x "$SS_STATISTICS_POLL_COMMAND" ] || return 1
 	"$SS_STATISTICS_POLL_COMMAND" >/dev/null 2>&1
@@ -186,8 +171,6 @@ ss_statistics_add_upload_procd_instance() {
 }
 
 ss_statistics_reconcile_runtime() {
-	local legacy_dnsmasq_changed=0
-
 	if ! ss_statistics_cloud_allowed; then
 		procd_kill "${PKG_NAME}" statistics-upload >/dev/null 2>&1 || true
 		ss_statistics_clear_cloud_runtime || return 1
@@ -213,31 +196,7 @@ ss_statistics_reconcile_runtime() {
 			return 1
 		}
 
-		legacy_dnsmasq_changed="$(ss_statistics_cleanup_legacy_dnsmasq_logging)" || {
-			log_error "Failed to remove legacy dnsmasq statistics logging"
-			return 1
-		}
-
-		if [ "$legacy_dnsmasq_changed" = "1" ]; then
-			dnsmasq_restart || {
-				log_error "Failed to restart dnsmasq after removing legacy statistics logging"
-				return 1
-			}
-		fi
-
 		return 0
-	fi
-
-	legacy_dnsmasq_changed="$(ss_statistics_cleanup_legacy_dnsmasq_logging)" || {
-		log_error "Failed to remove legacy dnsmasq statistics logging"
-		return 1
-	}
-
-	if [ "$legacy_dnsmasq_changed" = "1" ]; then
-		dnsmasq_restart || {
-			log_error "Failed to restart dnsmasq after removing legacy statistics logging"
-			return 1
-		}
 	fi
 
 	ss_statistics_source_available || {
