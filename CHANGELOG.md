@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.3.29-r1] - 2026-12-20
+
+- Bump version for release.
+
 ## [0.3.28-r5] - 2026-12-19
 
 ### Improved
